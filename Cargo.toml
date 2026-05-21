@@ -1,0 +1,14 @@
+[package]
+name = "rs-dma-lib"
+version = "0.1.0"
+edition = "2021"
+description = "Reusable library code for DMA UML collaboration diagram tools"
+authors = ["David Marceau <uticdmarceau2007@yahoo.ca>"]
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+walkdir = "2.4"
+syn = { version = "2.0", features = ["full"] }
+quote = "1.0"
+proc-macro2 = "1.0"
