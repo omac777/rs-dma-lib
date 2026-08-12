@@ -1,4 +1,4 @@
-use crate::{RustType, RucdProject};
+use crate::RustType;
 use quote::quote;
 use std::fs;
 use std::path::Path;
