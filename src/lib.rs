@@ -8,6 +8,7 @@
 pub mod diagram;
 pub mod history;
 pub mod io;
+pub mod layout;
 pub mod rust_parser;
 
 // Re-export every public item from diagram so the import path
