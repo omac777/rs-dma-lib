@@ -7,7 +7,7 @@ const RUCD_EXTENSION: &str = "rucd";
 
 pub fn save_project(project: &RucdProject, path: &Path) -> Result<(), String> {
     let mut full_path = path.to_path_buf();
-    if full_path.extension().map_or(true, |ext| ext != RUCD_EXTENSION) {
+    if full_path.extension().is_none_or(|ext| ext != RUCD_EXTENSION) {
         full_path.set_extension(RUCD_EXTENSION);
     }
 
