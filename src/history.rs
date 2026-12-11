@@ -35,6 +35,13 @@ pub enum Action {
         old_message: Message,
         new_message: Message,
     },
+    /// Reorder the global message sequence. `old_order` and `new_order` hold
+    /// every message id in the sequence before and after the move. Undo
+    /// restores `old_order`; redo reapplies `new_order`.
+    ReorderMessages {
+        old_order: Vec<String>,
+        new_order: Vec<String>,
+    },
 }
 
 /// The undo/redo engine. Maintains two stacks for the current session.
