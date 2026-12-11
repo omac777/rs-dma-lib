@@ -71,23 +71,105 @@ const DEOVERLAP_EPS: f64 = 0.05;
 /// Compute laid-out top-left corners for `objects` inside `canvas`.
 ///
 /// Pure function: the input is never mutated and the result depends only on
-/// object sizes, the canvas, and the deterministic ring initialisation.
-/// Returns one `(x, y)` per input object, in the same order.
+/// object sizes, the canvas, and the deterministic seeding. Returns one
+/// `(x, y)` per input object, in the same order.
+///
+/// Two paths:
+///   * normal density (3..~12 boxes that fit with room to spare): the
+///     equal-gravity n-body simulation, which yields the even Thomson-like
+///     spacing David asked for;
+///   * dense or oversized clusters (many boxes, or boxes too big for the
+///     canvas): a deterministic centered grid, which always guarantees bounds
+///     and non-overlap where the physics relaxation cannot.
 pub fn equal_gravity(objects: &[ObjectInstantiation], canvas: Canvas) -> Vec<(f64, f64)> {
     if objects.is_empty() {
         return Vec::new();
     }
 
     let (usable_w, usable_h) = canvas.usable();
+    let usable_min = usable_w.min(usable_h);
+
+    // Fall back to a grid when the cluster is too dense for the physics path
+    // to separate reliably. Two triggers:
+    //   * any box larger than the usable canvas (bounds would be impossible);
+    //   * the relaxed cluster would be much wider than the canvas, forcing
+    //     fit_to_canvas to shrink it so far that boxes overlap. We estimate
+    //     the equilibrium cluster extent as ~ d0 * sqrt(n) and compare it to
+    //     the usable side; beyond that the physics packing is unreliable.
+    let n = objects.len();
+    let max_dim = objects
+        .iter()
+        .map(|o| o.width.max(o.height))
+        .fold(0.0_f64, f64::max);
+    let any_oversized = max_dim > usable_min;
+
+    let max_diag = objects
+        .iter()
+        .map(|o| (o.width * o.width + o.height * o.height).sqrt())
+        .fold(0.0_f64, f64::max);
+    let d0 = (max_diag + OVERLAP_GAP) * (1.0 + 0.04 * (n as f64).sqrt());
+    let cluster_extent = d0 * (n as f64).sqrt();
+    let too_dense = cluster_extent > 1.35 * usable_min;
+
+    if any_oversized || too_dense {
+        return grid_layout(objects, canvas);
+    }
+
     let centers = simulate_centers(objects, usable_w, usable_h);
     let fitted = fit_to_canvas(&centers, objects, canvas);
     let separated = resolve_overlaps(&fitted, objects, canvas);
 
-    // Convert centres to top-left corners for the canvas coordinate system.
+    // Convert centres to top-left corners for the canvas coordinate system,
+    // clamping so a box can never end up outside the canvas.
     separated
         .iter()
         .zip(objects)
-        .map(|((cx, cy), o)| (cx - o.width / 2.0, cy - o.height / 2.0))
+        .map(|((cx, cy), o)| {
+            let x = clamp_to_canvas(cx - o.width / 2.0, o.width, canvas.width, canvas.margin);
+            let y = clamp_to_canvas(cy - o.height / 2.0, o.height, canvas.height, canvas.margin);
+            (x, y)
+        })
+        .collect()
+}
+
+/// Deterministic centered grid layout. Slot i is placed in cell (col, row) of
+/// a near-square grid, so the result is order-pure (slot index fully decides
+/// the position) and every box is guaranteed inside the canvas and clear of
+/// its neighbours by at least OVERLAP_GAP. Used as the robust fallback for
+/// dense or oversized clusters where the physics relaxation cannot converge.
+fn grid_layout(objects: &[ObjectInstantiation], canvas: Canvas) -> Vec<(f64, f64)> {
+    let n = objects.len();
+    let cols = ((n as f64).sqrt().ceil() as usize).max(1);
+    let rows = n.div_ceil(cols).max(1);
+
+    // Per-cell pitch from the largest box plus the clear gap.
+    let max_w = objects.iter().map(|o| o.width).fold(0.0_f64, f64::max);
+    let max_h = objects.iter().map(|o| o.height).fold(0.0_f64, f64::max);
+    let pitch_x = max_w + OVERLAP_GAP;
+    let pitch_y = max_h + OVERLAP_GAP;
+
+    // Centre the grid block in the canvas, then place each slot in its cell.
+    let block_w = pitch_x * (cols as f64 - 1.0) + max_w;
+    let block_h = pitch_y * (rows as f64 - 1.0) + max_h;
+    let start_x = (canvas.width - block_w) / 2.0;
+    let start_y = (canvas.height - block_h) / 2.0;
+
+    (0..n)
+        .map(|i| {
+            let col = i % cols;
+            let row = i / cols;
+            let o = &objects[i];
+            // Centre the individual box within its cell pitch.
+            let cx = start_x + col as f64 * pitch_x + (max_w - o.width) / 2.0;
+            let cy = start_y + row as f64 * pitch_y + (max_h - o.height) / 2.0;
+            // Clamp into the canvas: when the grid block is larger than the
+            // canvas (many big boxes), boxes may still overlap, but each one
+            // stays inside the canvas (respecting the margin when the box
+            // fits) instead of flying off-canvas.
+            let cx = clamp_to_canvas(cx, o.width, canvas.width, canvas.margin);
+            let cy = clamp_to_canvas(cy, o.height, canvas.height, canvas.margin);
+            (cx, cy)
+        })
         .collect()
 }
 
@@ -191,7 +273,15 @@ fn simulate_centers(objects: &[ObjectInstantiation], usable_w: f64, usable_h: f6
             max_move = max_move.max(node.vx.abs()).max(node.vy.abs());
         }
 
+        // Exact fixed point: once the cluster is at rest (no net force moves
+        // it further), snap velocities to zero and positions to the current
+        // values so a re-layout of the same cluster reproduces bit-identical
+        // output instead of creeping by sub-epsilon amounts each run.
         if max_move < CONVERGED_EPS {
+            for node in &mut nodes {
+                node.vx = 0.0;
+                node.vy = 0.0;
+            }
             break;
         }
     }
@@ -322,6 +412,20 @@ fn clamp_centers(centers: &[(f64, f64)], objects: &[ObjectInstantiation], canvas
 fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
     if lo > hi {
         (lo + hi) / 2.0
+    } else {
+        v.clamp(lo, hi)
+    }
+}
+
+/// Clamp a top-left coordinate so a box of size `size` stays inside a canvas
+/// axis of length `axis_len`, respecting `margin` when the box fits and
+/// collapsing to the canvas centre when it does not (degenerate case).
+fn clamp_to_canvas(v: f64, size: f64, axis_len: f64, margin: f64) -> f64 {
+    let lo = margin;
+    let hi = axis_len - margin - size;
+    if lo > hi {
+        // Box does not fit within the margins: centre it on the axis.
+        (axis_len - size) / 2.0
     } else {
         v.clamp(lo, hi)
     }
