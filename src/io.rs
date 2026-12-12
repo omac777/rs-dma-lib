@@ -29,3 +29,42 @@ pub fn load_project(path: &Path) -> Result<RucdProject, String> {
 
     Ok(project)
 }
+
+/// Resolve a diagram name typed in the toolbar into a file path next to the
+/// executable. Accepts both bare names ("testumldiag12") and names already
+/// carrying the extension ("testumldiag12.rucd").
+///
+/// The executable directory is chosen over the current working directory so
+/// saves are deterministic no matter where the app is launched from.
+pub fn project_path_from_name(name: &str) -> Result<std::path::PathBuf, String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Err("Diagram name is empty".to_string());
+    }
+
+    let exe_dir = std::env::current_exe()
+        .map_err(|e| format!("Failed to locate executable directory: {}", e))?
+        .parent()
+        .map(|p| p.to_path_buf())
+        .ok_or_else(|| "Executable has no parent directory".to_string())?;
+
+    let mut path = exe_dir;
+    path.push(trimmed);
+    if path.extension().is_none_or(|ext| ext != RUCD_EXTENSION) {
+        path.set_extension(RUCD_EXTENSION);
+    }
+    Ok(path)
+}
+
+/// Save the project as `<name>.rucd` next to the executable.
+pub fn save_project_by_name(project: &RucdProject, name: &str) -> Result<std::path::PathBuf, String> {
+    let path = project_path_from_name(name)?;
+    save_project(project, &path)?;
+    Ok(path)
+}
+
+/// Load the project stored as `<name>.rucd` next to the executable.
+pub fn load_project_by_name(name: &str) -> Result<RucdProject, String> {
+    let path = project_path_from_name(name)?;
+    load_project(&path)
+}
