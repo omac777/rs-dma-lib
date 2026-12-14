@@ -17,7 +17,20 @@ pub enum Action {
     CreateAssociation(Association),
     DeleteAssociation(Association),
     CreateMessage(Message),
-    DeleteMessage(Message),
+    /// A deleted requirement, plus where in the global sequence it sat.
+    ///
+    /// The index is not a convenience. The requirement sequence *is* the order of
+    /// `Project::messages`: reordering sorts that vector, and the numbered rows of
+    /// the traceability matrix render straight from it. A plain `Vec::push` on undo
+    /// therefore appended the restored requirement at the bottom: undoing a delete
+    /// looked like a successful restore while quietly renumbering every row below
+    /// its old position. Inserting at `index` puts the undo back on the same
+    /// footing as the delete, so the sequence is unchanged after undo, not merely
+    /// the same set of members.
+    DeleteMessage {
+        message: Message,
+        index: usize,
+    },
     MoveDuckType {
         id: String,
         old_x: f64,
