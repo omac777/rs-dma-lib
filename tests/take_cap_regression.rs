@@ -73,6 +73,7 @@ fn overflow_project() -> RucdProject {
             service_name: format!("svc{}", i),
             source_object_id: format!("o{}", i % 13),
             target_object_id: format!("o{}", (i % 13) + 1),
+            trace: Default::default(),
         });
     }
     p
@@ -83,7 +84,10 @@ fn model_holds_beyond_ui_slot_caps() {
     // The premise of the defect: data supports far more than the fixed slots.
     let p = overflow_project();
     assert!(p.objects.len() > 10, "objects exceed obj1..obj10 slots");
-    assert!(p.associations.len() > 5, "associations exceed assoc1..assoc5");
+    assert!(
+        p.associations.len() > 5,
+        "associations exceed assoc1..assoc5"
+    );
     assert!(p.messages.len() > 9, "messages exceed msg1..msg9 slots");
 }
 
@@ -125,7 +129,11 @@ fn save_load_preserves_items_past_ui_caps() {
     let loaded = load_project(&dir.join("big.rucd")).expect("load");
 
     assert_eq!(loaded.objects.len(), 13, "all 13 objects must survive");
-    assert_eq!(loaded.associations.len(), 8, "all 8 associations must survive");
+    assert_eq!(
+        loaded.associations.len(),
+        8,
+        "all 8 associations must survive"
+    );
     assert_eq!(loaded.messages.len(), 12, "all 12 messages must survive");
 
     // Spot-check that the OVER-CAP tail items specifically survived.
@@ -175,6 +183,7 @@ fn cascade_delete_undo_roundtrip_is_lossless() {
                 service_name: m.service_name.clone(),
                 source_object_id: m.source_object_id.clone(),
                 target_object_id: m.target_object_id.clone(),
+                trace: m.trace.clone(),
             });
         }
         keep

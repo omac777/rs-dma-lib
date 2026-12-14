@@ -8,7 +8,10 @@
 // and new fields survive a round-trip.
 
 use rs_dma_lib::io::{load_project, save_project};
-use rs_dma_lib::{Association, Message, ObjectInstantiation, RucdProject, RustEnum, RustField, RustService, RustType};
+use rs_dma_lib::{
+    Association, Message, ObjectInstantiation, RucdProject, RustEnum, RustField, RustService,
+    RustType,
+};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,9 +43,22 @@ fn sample_object(id: &str, name: &str, type_name: &str) -> ObjectInstantiation {
         name: name.to_string(),
         type_name: type_name.to_string(),
         instantiation_name: id.to_string(),
-        fields: vec![RustField { name: "host".into(), ty: "String".into() }, RustField::named("port")],
-        services: vec![RustService { name: "connect".into(), params: vec!["host".into()], return_ty: "bool".into() }],
-        enums: vec![RustEnum { name: "State".into(), variants: vec!["Open".into(), "Closed".into()] }],
+        fields: vec![
+            RustField {
+                name: "host".into(),
+                ty: "String".into(),
+            },
+            RustField::named("port"),
+        ],
+        services: vec![RustService {
+            name: "connect".into(),
+            params: vec!["host".into()],
+            return_ty: "bool".into(),
+        }],
+        enums: vec![RustEnum {
+            name: "State".into(),
+            variants: vec!["Open".into(), "Closed".into()],
+        }],
         is_trait: false,
         x: 80.0,
         y: 120.5,
@@ -67,11 +83,15 @@ fn sample_project() -> RucdProject {
         service_name: "connect".to_string(),
         source_object_id: "o1".to_string(),
         target_object_id: "o2".to_string(),
+        trace: Default::default(),
     });
     p.ingested_types.push(RustType {
         name: "App".to_string(),
         is_trait: false,
-        fields: vec![RustField { name: "host".into(), ty: "String".into() }],
+        fields: vec![RustField {
+            name: "host".into(),
+            ty: "String".into(),
+        }],
         services: vec![RustService::named("run")],
         enums: vec![],
         source_file: "src/app.rs".to_string(),
@@ -113,6 +133,9 @@ fn assert_project_eq(a: &RucdProject, b: &RucdProject) {
         assert_eq!(x.service_name, y.service_name);
         assert_eq!(x.source_object_id, y.source_object_id);
         assert_eq!(x.target_object_id, y.target_object_id);
+        // The whole RTM record must survive, including the correction trail and the
+        // elicited id: these are the fields an auditor reads out of the file.
+        assert_eq!(x.trace, y.trace, "traceability record for {}", x.id);
     }
     assert_eq!(a.ingested_types.len(), b.ingested_types.len());
     for (x, y) in a.ingested_types.iter().zip(&b.ingested_types) {
@@ -255,7 +278,10 @@ fn unicode_and_special_chars_roundtrip() {
         name: "A: 缓存".into(),
         type_name: "App".into(),
         instantiation_name: "ä½ ".into(),
-        fields: vec![RustField { name: "naïve: String".into(), ty: "".into() }],
+        fields: vec![RustField {
+            name: "naïve: String".into(),
+            ty: "".into(),
+        }],
         services: vec![RustService::named("ünïcø∂ë")],
         enums: vec![],
         is_trait: true,

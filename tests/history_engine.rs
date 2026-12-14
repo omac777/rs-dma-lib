@@ -45,6 +45,7 @@ fn msg(id: &str) -> Message {
         service_name: "go".to_string(),
         source_object_id: "o1".to_string(),
         target_object_id: "o2".to_string(),
+        trace: Default::default(),
     }
 }
 
@@ -117,10 +118,7 @@ fn push_after_undo_clears_redo_stack() {
     assert!(h.can_redo());
 
     h.push(Action::CreateAssociation(assoc("a1")));
-    assert!(
-        !h.can_redo(),
-        "push must clear the redo stack (branching)"
-    );
+    assert!(!h.can_redo(), "push must clear the redo stack (branching)");
     assert!(h.undo().is_some()); // a1
     assert!(h.undo().is_some()); // o1
     assert!(!h.can_undo());
@@ -140,8 +138,8 @@ fn undo_redo_cycle_is_identity() {
         },
         Action::UpdateMessage {
             id: "m1".to_string(),
-            old_message: msg("m1"),
-            new_message: msg("m2"),
+            old_message: Box::new(msg("m1")),
+            new_message: Box::new(msg("m2")),
         },
     ];
     for a in moves.clone() {
@@ -155,11 +153,7 @@ fn undo_redo_cycle_is_identity() {
     assert!(!h.can_undo());
     for (i, expected) in moves.iter().enumerate() {
         let got = h.redo().unwrap_or_else(|| panic!("redo {}", i));
-        assert!(
-            action_shape_eq(expected, &got),
-            "redo #{} mismatch",
-            i
-        );
+        assert!(action_shape_eq(expected, &got), "redo #{} mismatch", i);
     }
     assert!(!h.can_redo());
 }
@@ -249,8 +243,18 @@ fn action_shape_eq(a: &Action, b: &Action) -> bool {
         (Action::CreateAssociation(x), Action::CreateAssociation(y)) => x.id == y.id,
         (Action::CreateMessage(x), Action::CreateMessage(y)) => x.id == y.id,
         (
-            Action::MoveDuckType { id: xi, new_x: x1, new_y: y1, .. },
-            Action::MoveDuckType { id: yi, new_x: x2, new_y: y2, .. },
+            Action::MoveDuckType {
+                id: xi,
+                new_x: x1,
+                new_y: y1,
+                ..
+            },
+            Action::MoveDuckType {
+                id: yi,
+                new_x: x2,
+                new_y: y2,
+                ..
+            },
         ) => xi == yi && *x1 == *x2 && *y1 == *y2,
         (Action::UpdateDuckType { id: xi, .. }, Action::UpdateDuckType { id: yi, .. }) => xi == yi,
         (Action::UpdateMessage { id: xi, .. }, Action::UpdateMessage { id: yi, .. }) => xi == yi,

@@ -3,7 +3,7 @@
 // Unlimited session-scoped undo/redo engine using the Command Pattern.
 // Actions are lightweight semantic structs, not full state snapshots.
 
-use crate::diagram::{ObjectInstantiation, Association, Message};
+use crate::diagram::{Association, Message, ObjectInstantiation, TraceRevision};
 
 /// A single user action that can be applied or reversed.
 #[derive(Debug, Clone)]
@@ -32,15 +32,27 @@ pub enum Action {
     },
     UpdateMessage {
         id: String,
-        old_message: Message,
-        new_message: Message,
+        // Boxed: a message now carries a traceability record, and two inline copies
+        // made this the widest variant by far, inflating every `Action` in the undo
+        // stack. An undo entry is stored, not traversed, so indirection costs nothing.
+        old_message: Box<Message>,
+        new_message: Box<Message>,
     },
-    /// Reorder the global message sequence. `old_order` and `new_order` hold
-    /// every message id in the sequence before and after the move. Undo
-    /// restores `old_order`; redo reapplies `new_order`.
+    /// Reorder the global requirement sequence. `old_order` and `new_order` hold
+    /// every message id in the sequence before and after the move. Undo restores
+    /// `old_order`; redo reapplies `new_order`.
+    ///
+    /// `moved_id` and `revision` name the one message that was moved and the
+    /// audit entry its move created. A reorder used to be expressible as two
+    /// id vectors, but once a move also records a correction, undo has to remove
+    /// that specific entry to be a true inverse. Without them, undoing a reorder
+    /// would restore the order while leaving the correction behind, so repeated
+    /// undo/redo would accumulate a revision history that never happened.
     ReorderMessages {
         old_order: Vec<String>,
         new_order: Vec<String>,
+        moved_id: String,
+        revision: TraceRevision,
     },
 }
 
